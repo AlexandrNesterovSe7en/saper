@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Сапер (JS + CSS + HTML)</title>
+    <style>
+        :root {
+            --cell-size: 30px;
+            --bg-color: #f0f2f5;
+            --board-bg: #bdbdbd;
+            --cell-closed: #e0e0e0;
+            --cell-hover: #d4d4d4;
+            --cell-open: #ffffff;
+            --border-light: #ffffff;
+            --border-dark: #7b7b7b;
+            --focus-outline: #ff9800;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            user-select: none;
+            /* Чтобы текст не выделялся при игре */
+        }
+
+        h1 {
+            margin-bottom: 10px;
+            color: #333;
+        }
+
+        .game-info {
+            margin-bottom: 15px;
+            display: flex;
+            gap: 20px;
+            font-size: 1.2rem;
+            font-weight: bold;
+        }
+
+        .board {
+            display: grid;
+            grid-template-columns: repeat(12, var(--cell-size));
+            grid-template-rows: repeat(12, var(--cell-size));
+            gap: 1px;
+            background-color: var(--board-bg);
+            border: 2px solid var(--border-dark);
+            padding: 2px;
+        }
+
+        .cell {
+            width: var(--cell-size);
+            height: var(--cell-size);
+            background-color: var(--cell-closed);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 18px;
+            cursor: pointer;
+            border-top: 2px solid var(--border-light);
+            border-left: 2px solid var(--border-light);
+            border-right: 2px solid var(--border-dark);
+            border-bottom: 2px solid var(--border-dark);
+            box-sizing: border-box;
+        }
+
+        /* Эффект нажатия для закрытых ячеек */
+        .cell:not(.open):active {
+            border: none;
+            background-color: var(--cell-closed);
+        }
+
+        /* Открытая ячейка */
+        .cell.open {
+            background-color: var(--cell-open);
+            border: 1px solid #ccc;
+            /* Убираем 3D эффект */
+        }
+
+        /* Ячейка с миной */
+        .cell.mine {
+            background-color: #ff4d4d;
+            border: 1px solid #990000;
+        }
+
+        /* Флаг */
+        .cell.flagged {
+            color: red;
+        }
+
+        /* Цвета цифр */
+        .c1 {
+            color: blue;
+        }
+
+        .c2 {
+            color: green;
+        }
+
+        .c3 {
+            color: red;
+        }
+
+        .c4 {
+            color: darkblue;
+        }
+
+        .c5 {
+            color: brown;
+        }
+
+        .c6 {
+            color: teal;
+        }
+
+        .c7 {
+            color: black;
+        }
+
+        .c8 {
+            color: gray;
+        }
+
+        /* Подсветка фокуса клавиатуры */
+        .cell:focus {
+            outline: 3px solid var(--focus-outline);
+            z-index: 10;
+        }
+
+        /* Сообщение о победе/поражении */
+        #message {
+            margin-top: 20px;
+            font-size: 1.5rem;
+            font-weight: bold;
+            height: 30px;
+        }
+
+        button {
+            margin-top: 15px;
+            padding: 10px 20px;
+            font-size: 1rem;
+            cursor: pointer;
+            background-color: #333;
+            color: white;
+            border: none;
+            border-radius: 5px;
+        }
+
+        button:hover {
+            background-color: #555;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>Сапер</h1>
+
+    <div class="game-info">
+        <span id="mines-count">Мины: 20</span>
+        <span id="status-text">Игра идет</span>
+    </div>
+
+    <div class="board" id="board">
+        <!-- Ячейки будут созданы через JS -->
+    </div>
+
+    <div id="message"></div>
+    <button onclick="initGame()">Новая игра</button>
+
+    <script>
+        const ROWS = 12;
+        const COLS = 12;
+        const MINES_COUNT = 20;
+
+        let board = [];
+        let isGameOver = false;
+        let isFirstMove = true;
+        let flagsPlaced = 0;
+
+        // Для клавиатуры
+        let currentFocusIndex = 0;
+        const boardElement = document.getElementById('board');
+
+        // Инициализация игры
+        function initGame() {
+            board = [];
+            isGameOver = false;
+            isFirstMove = true;
+            flagsPlaced = 0;
+            currentFocusIndex = 0;
+
+            document.getElementById('message').textContent = '';
+            document.getElementById('message').style.color = 'black';
+            document.getElementById('status-text').textContent = 'Игра идет';
+            document.getElementById('mines-count').textContent = `Мины: ${MINES_COUNT}`;
+
+            renderBoard();
+        }
+
+        // Создание пустой доски
+        function renderBoard() {
+            boardElement.innerHTML = '';
+            boardElement.style.gridTemplateColumns = `repeat(${COLS}, var(--cell-size))`;
+
+            for (let i = 0; i < ROWS * COLS; i++) {
+                const cell = document.createElement('div');
+                cell.classList.add('cell');
+                cell.dataset.index = i;
+
+                // События мыши
+                cell.addEventListener('click', () => handleLeftClick(i));
+                cell.addEventListener('contextmenu', (e) => handleRightClick(e, i));
+
+                // Для клавиатуры: делаем ячейки фокусируемыми
+                cell.setAttribute('tabindex', '0');
+                cell.addEventListener('keydown', (e) => handleKeydown(e, i));
+
+                boardElement.appendChild(cell);
+
+                // Данные ячейки в памяти
+                board.push({
+                    element: cell,
+                    isMine: false,
+                    isOpen: false,
+                    isFlagged: false,
+                    neighborMines: 0
+                });
+            }
+
+            // Ставим фокус на первую ячейку при старте
+            board[0].element.focus();
+        }
+
+        // Расстановка мин (после первого клика)
+        function placeMines(excludeIndex) {
+            let minesPlaced = 0;
+            while (minesPlaced < MINES_COUNT) {
+                const randomIndex = Math.floor(Math.random() * (ROWS * COLS));
+
+                // Не ставим мину в уже занятую клетку и в ту, куда кликнули первым
+                if (!board[randomIndex].isMine && randomIndex !== excludeIndex) {
+                    board[randomIndex].isMine = true;
+                    minesPlaced++;
+                }
+            }
+            calculateNumbers();
+        }
+
+        // Подсчет цифр вокруг мин
+        function calculateNumbers() {
+            for (let i = 0; i < board.length; i++) {
+                if (board[i].isMine) continue;
+
+                const neighbors = getNeighbors(i);
+                let count = 0;
+                neighbors.forEach(idx => {
+                    if (board[idx].isMine) count++;
+                });
+                board[i].neighborMines = count;
+            }
+        }
+
+        // Получение индексов соседних ячеек
+        function getNeighbors(index) {
+            const row = Math.floor(index / COLS);
+            const col = index % COLS;
+            const neighbors = [];
+
+            for (let r = row - 1; r <= row + 1; r++) {
+                for (let c = col - 1; c <= col + 1; c++) {
+                    if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
+                        const neighborIndex = r * COLS + c;
+                        if (neighborIndex !== index) {
+                            neighbors.push(neighborIndex);
+                        }
+                    }
+                }
+            }
+            return neighbors;
+        }
+
+        // Обработка левого клика (открытие)
+        function handleLeftClick(index) {
+            if (isGameOver || board[index].isFlagged) return;
+
+            if (isFirstMove) {
+                placeMines(index);
+                isFirstMove = false;
+            }
+
+            openCell(index);
+            checkWin();
+        }
+
+        // Обработка правого клика (флаг)
+        function handleRightClick(e, index) {
+            e.preventDefault(); // Запретить контекстное меню
+            if (isGameOver || board[index].isOpen) return;
+
+            toggleFlag(index);
+        }
+
+        // Логика открытия ячейки
+        function openCell(index) {
+            const cellData = board[index];
+            if (cellData.isOpen || cellData.isFlagged) return;
+
+            cellData.isOpen = true;
+            cellData.element.classList.add('open');
+
+            if (cellData.isMine) {
+                gameOver(false);
+                cellData.element.classList.add('mine');
+                cellData.element.textContent = '💣';
+                return;
+            }
+
+            if (cellData.neighborMines > 0) {
+                cellData.element.textContent = cellData.neighborMines;
+                cellData.element.classList.add(`c${cellData.neighborMines}`);
+            } else {
+                // Если 0, открываем соседей (рекурсия)
+                const neighbors = getNeighbors(index);
+                neighbors.forEach(neighborIdx => {
+                    if (!board[neighborIdx].isOpen) {
+                        openCell(neighborIdx);
+                    }
+                });
+            }
+        }
+
+        // Логика флага
+        function toggleFlag(index) {
+            const cellData = board[index];
+            if (!cellData.isOpen) {
+                cellData.isFlagged = !cellData.isFlagged;
+                if (cellData.isFlagged) {
+                    cellData.element.classList.add('flagged');
+                    cellData.element.textContent = '🚩';
+                    flagsPlaced++;
+                } else {
+                    cellData.element.classList.remove('flagged');
+                    cellData.element.textContent = '';
+                    flagsPlaced--;
+                }
+                document.getElementById('mines-count').textContent = `Мины: ${MINES_COUNT - flagsPlaced}`;
+            }
+        }
+
+        // Проверка победы
+        function checkWin() {
+            if (isGameOver) return;
+
+            const openedCount = board.filter(c => c.isOpen).length;
+            const totalCells = ROWS * COLS;
+
+            // Если открыты все клетки, кроме мин
+            if (openedCount === totalCells - MINES_COUNT) {
+                gameOver(true);
+            }
+        }
+
+        // Конец игры
+        function gameOver(isWin) {
+            isGameOver = true;
+            const msg = document.getElementById('message');
+            if (isWin) {
+                msg.textContent = "ПОБЕДА! Вы открыли всё поле.";
+                msg.style.color = "green";
+                document.getElementById('status-text').textContent = "Победа";
+            } else {
+                msg.textContent = "ВЫ ПРОИГРАЛИ!";
+                msg.style.color = "red";
+                document.getElementById('status-text').textContent = "Поражение";
+
+                // Показать все мины
+                board.forEach(cell => {
+                    if (cell.isMine) {
+                        cell.element.classList.add('open', 'mine');
+                        cell.element.textContent = '💣';
+                    }
+                });
+            }
+        }
+
+        // --- УПРАВЛЕНИЕ КЛАВИАТУРОЙ ---
+
+        function handleKeydown(e, index) {
+            if (isGameOver) return;
+
+            // Перемещение фокуса стрелками
+            if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                focusCell(index + 1);
+            } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                focusCell(index - 1);
+            } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                focusCell(index + COLS);
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                focusCell(index - COLS);
+            }
+            // Открытие (Пробел или Enter)
+            else if (e.key === ' ' || e.key === 'Enter') {
+                e.preventDefault(); // Чтобы не скроллило страницу пробелом
+                if (!e.ctrlKey) {
+                    handleLeftClick(index);
+                }
+            }
+            // Флаг (Ctrl + Пробел или Ctrl + Enter)
+            else if ((e.key === ' ' || e.key === 'Enter') && e.ctrlKey) {
+                e.preventDefault();
+                toggleFlag(index);
+            }
+        }
+
+        function focusCell(index) {
+            // Проверка границ массива и переходов через край строки
+            if (index < 0 || index >= ROWS * COLS) return;
+
+            // Логика перехода через край строки (чтобы стрелка влево в начале строки не уводила в конец предыдущей)
+            const currentRow = Math.floor(currentFocusIndex / COLS);
+            const currentCol = currentFocusIndex % COLS;
+            const targetRow = Math.floor(index / COLS);
+            const targetCol = index % COLS;
+
+            // Если мы нажали стрелку влево в начале строки, или вправо в конце - игнорируем
+            if (currentRow !== targetRow) {
+                if (e && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
+            }
+
+            // Корректировка для стрелок вверх/вниз (чтобы не улететь за пределы)
+            if (index < 0 || index >= ROWS * COLS) return;
+
+            // Если переход строки не совпадает (для стрелок влево/вправо)
+            // (простая проверка: если мы в начале строки и жмем влево, или в конце и жмем вправо)
+            // Но в данном простом цикле это обрабатывается проверкой индексов
+
+            // Обновляем глобальный индекс фокуса
+            if (index >= 0 && index < ROWS * COLS) {
+                // Проверка на перенос строки для стрелок влево/вправо
+                if (e) {
+                    const prevRow = Math.floor(currentFocusIndex / COLS);
+                    const prevCol = currentFocusIndex % COLS;
+                    const nextRow = Math.floor(index / COLS);
+                    const nextCol = index % COLS;
+
+                    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && prevRow !== nextRow) {
+                        return; // Не переносить фокус на другую строку
+                    }
+                }
+
+                currentFocusIndex = index;
+                board[index].element.focus();
+            }
+        }
+
+        // Запуск игры при загрузке
+        initGame();
+
+    </script>
+</body>
+
+</html>
